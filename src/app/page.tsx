@@ -22,7 +22,11 @@ import {
   Star,
   Clock,
   IndianRupee,
+  LogOut,
 } from "lucide-react";
+
+import { supabase } from "@/lib/supabase";
+import type { User } from "@supabase/supabase-js";
 
 /* ─────────────────────────────────────────────
    DATA
@@ -123,7 +127,8 @@ const TESTIMONIALS = [
 ───────────────────────────────────────────── */
 function LoginModal({ onClose }: { onClose: () => void }) {
   const [showPwd, setShowPwd] = useState(false);
-  const [form, setForm] = useState({ email: "", password: "", role: "client" });
+  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [form, setForm] = useState({ email: "", password: "", fullName: "", role: "client" });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -138,15 +143,40 @@ function LoginModal({ onClose }: { onClose: () => void }) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    if (!form.email || !form.password) {
-      setError("Please fill in all fields.");
+    if (!form.email || !form.password || (mode === "signup" && !form.fullName)) {
+      setError("Please fill in all required fields.");
       return;
     }
+
     setLoading(true);
-    // Simulate API call
-    await new Promise((r) => setTimeout(r, 1500));
-    setLoading(false);
-    setError("Invalid credentials. Please contact your relationship manager.");
+
+    try {
+      if (mode === "login") {
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email: form.email,
+          password: form.password,
+        });
+        if (signInError) throw signInError;
+      } else {
+        const { error: signUpError } = await supabase.auth.signUp({
+          email: form.email,
+          password: form.password,
+          options: {
+            data: {
+              full_name: form.fullName,
+              role: form.role,
+            },
+          },
+        });
+        if (signUpError) throw signUpError;
+        alert("Verification email sent! Please check your inbox.");
+      }
+      onClose();
+    } catch (err: any) {
+      setError(err.message || "An error occurred. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -179,8 +209,14 @@ function LoginModal({ onClose }: { onClose: () => void }) {
           >
             <Shield size={22} style={{ color: "#C9A84C" }} />
           </div>
-          <h2 className="font-display text-2xl font-bold mb-1">Client Portal</h2>
-          <p className="text-white/60 text-sm">Secure access to your financial documents</p>
+          <h2 className="font-display text-2xl font-bold mb-1">
+            {mode === "login" ? "Client Portal" : "Create Account"}
+          </h2>
+          <p className="text-white/60 text-sm">
+            {mode === "login" 
+              ? "Secure access to your financial documents" 
+              : "Register for Raj & Associates digital portal"}
+          </p>
         </div>
 
         {/* Form */}
@@ -208,6 +244,34 @@ function LoginModal({ onClose }: { onClose: () => void }) {
           </div>
 
           <form onSubmit={handleSubmit} noValidate>
+            {/* Full Name (Sign Up only) */}
+            {mode === "signup" && (
+              <div className="mb-4 fade-up">
+                <label
+                  htmlFor="login-name"
+                  className="block text-xs font-semibold uppercase tracking-wide mb-1.5"
+                  style={{ color: "#64748B" }}
+                >
+                  Full Name
+                </label>
+                <input
+                  id="login-name"
+                  type="text"
+                  placeholder="Enter your full name"
+                  value={form.fullName}
+                  onChange={(e) => setForm((f) => ({ ...f, fullName: e.target.value }))}
+                  className="w-full px-4 py-3 rounded-lg text-sm outline-none transition-all"
+                  style={{
+                    border: "1.5px solid #E2E8F0",
+                    background: "#FAFAFA",
+                    color: "#0B1C3D",
+                  }}
+                  onFocus={(e) => (e.target.style.borderColor = "#C9A84C")}
+                  onBlur={(e) => (e.target.style.borderColor = "#E2E8F0")}
+                />
+              </div>
+            )}
+
             {/* Email */}
             <div className="mb-4">
               <label
@@ -296,7 +360,6 @@ function LoginModal({ onClose }: { onClose: () => void }) {
               </div>
             )}
 
-            {/* Submit */}
             <button
               id="login-submit-btn"
               type="submit"
@@ -314,22 +377,25 @@ function LoginModal({ onClose }: { onClose: () => void }) {
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
                   </svg>
-                  Signing in…
+                  Processing…
                 </span>
-              ) : (
+              ) : mode === "login" ? (
                 "Sign In Securely"
+              ) : (
+                "Create My Account"
               )}
             </button>
           </form>
 
           <p className="text-center text-xs mt-4" style={{ color: "#94A3B8" }}>
-            New client?{" "}
+            {mode === "login" ? "New client?" : "Already have an account?"}{" "}
             <button
-              id="contact-us-link-btn"
+              id="mode-toggle-btn"
+              onClick={() => setMode(mode === "login" ? "signup" : "login")}
               className="font-medium hover:underline"
               style={{ color: "#C9A84C" }}
             >
-              Contact your RM to get access
+              {mode === "login" ? "Create an account" : "Sign in here"}
             </button>
           </p>
         </div>
@@ -356,17 +422,36 @@ export default function HomePage() {
   const [loginOpen, setLoginOpen] = useState(false);
   const [navScrolled, setNavScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
 
   useEffect(() => {
+    // Check current session
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user ?? null);
+    });
+
+    // Listen for auth changes
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+    });
+
     const handler = () => setNavScrolled(window.scrollY > 40);
     window.addEventListener("scroll", handler, { passive: true });
-    return () => window.removeEventListener("scroll", handler);
+    
+    return () => {
+      window.removeEventListener("scroll", handler);
+      subscription.unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
     document.body.style.overflow = loginOpen ? "hidden" : "";
     return () => { document.body.style.overflow = ""; };
   }, [loginOpen]);
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+  };
 
   const NAV_LINKS = [
     { label: "Services", href: "#services" },
@@ -391,10 +476,10 @@ export default function HomePage() {
               className="w-9 h-9 rounded-lg flex items-center justify-center font-bold text-sm"
               style={{ background: "linear-gradient(135deg, #C9A84C, #E2C179)", color: "#0B1C3D" }}
             >
-              M&amp;A
+              R&amp;A
             </div>
             <div>
-              <div className="text-white font-bold text-base leading-none">Mehta &amp; Associates</div>
+              <div className="text-white font-bold text-base leading-none">Raj &amp; Associates</div>
               <div className="text-xs leading-none mt-0.5" style={{ color: "#C9A84C" }}>
                 Chartered Accountants
               </div>
@@ -417,17 +502,38 @@ export default function HomePage() {
 
           {/* CTA */}
           <div className="hidden md:flex items-center gap-3">
-            <button
-              id="nav-login-btn"
-              onClick={() => setLoginOpen(true)}
-              className="px-5 py-2 rounded-lg text-sm font-semibold transition-all hover:opacity-90"
-              style={{
-                background: "linear-gradient(135deg, #C9A84C, #E2C179)",
-                color: "#0B1C3D",
-              }}
-            >
-              Client Login
-            </button>
+            {user ? (
+              <div className="flex items-center gap-4">
+                <div className="text-right hidden sm:block">
+                  <div className="text-white text-xs font-semibold">
+                    {user.user_metadata.full_name || user.email}
+                  </div>
+                  <div className="text-white/40 text-[10px] uppercase tracking-tighter">
+                    Logged in as {user.user_metadata.role || 'Client'}
+                  </div>
+                </div>
+                <button
+                  id="nav-logout-btn"
+                  onClick={handleLogout}
+                  className="p-2 rounded-lg text-white/60 hover:text-white hover:bg-white/10 transition-all"
+                  title="Sign Out"
+                >
+                  <LogOut size={18} />
+                </button>
+              </div>
+            ) : (
+              <button
+                id="nav-login-btn"
+                onClick={() => setLoginOpen(true)}
+                className="px-5 py-2 rounded-lg text-sm font-semibold transition-all hover:opacity-90"
+                style={{
+                  background: "linear-gradient(135deg, #C9A84C, #E2C179)",
+                  color: "#0B1C3D",
+                }}
+              >
+                Client Login
+              </button>
+            )}
           </div>
 
           {/* Mobile hamburger */}
@@ -457,14 +563,28 @@ export default function HomePage() {
                 {l.label}
               </a>
             ))}
-            <button
-              id="mobile-login-btn"
-              onClick={() => { setLoginOpen(true); setMobileMenuOpen(false); }}
-              className="w-full mt-4 py-2.5 rounded-lg text-sm font-semibold"
-              style={{ background: "linear-gradient(135deg, #C9A84C, #E2C179)", color: "#0B1C3D" }}
-            >
-              Client Login
-            </button>
+            {user ? (
+              <div className="pt-4 border-t border-white/10">
+                <div className="text-white text-sm font-semibold mb-1">
+                  {user.user_metadata.full_name || user.email}
+                </div>
+                <button
+                  onClick={handleLogout}
+                  className="w-full mt-2 py-2.5 rounded-lg text-sm font-semibold border border-white/20 text-white"
+                >
+                  Sign Out
+                </button>
+              </div>
+            ) : (
+              <button
+                id="mobile-login-btn"
+                onClick={() => { setLoginOpen(true); setMobileMenuOpen(false); }}
+                className="w-full mt-4 py-2.5 rounded-lg text-sm font-semibold"
+                style={{ background: "linear-gradient(135deg, #C9A84C, #E2C179)", color: "#0B1C3D" }}
+              >
+                Client Login
+              </button>
+            )}
           </div>
         )}
       </header>
@@ -490,7 +610,7 @@ export default function HomePage() {
                   Partner for Life
                 </h1>
                 <p className="text-white/70 text-lg leading-relaxed mb-8 max-w-lg fade-up delay-2">
-                  Mehta &amp; Associates delivers precision-driven audit, tax, GST, and advisory services to 1,200+ businesses across India — with integrity at every step.
+                  Raj &amp; Associates delivers precision-driven audit, tax, GST, and advisory services to 1,200+ businesses across India — with integrity at every step.
                 </p>
                 <div className="flex flex-wrap gap-3 fade-up delay-3">
                   <a
@@ -690,7 +810,7 @@ export default function HomePage() {
                   25 Years of Trust, Precision &amp; Integrity
                 </h2>
                 <p className="text-base leading-relaxed mb-4" style={{ color: "#64748B" }}>
-                  Founded in 1999, Mehta &amp; Associates has grown from a two-partner practice in Mumbai to a multi-city firm with 8 partners and 60+ professionals serving businesses from MSMEs to listed companies across India.
+                  Founded in 1999, Raj &amp; Associates has grown from a two-partner practice in Mumbai to a multi-city firm with 8 partners and 60+ professionals serving businesses from MSMEs to listed companies across India.
                 </p>
                 <p className="text-base leading-relaxed mb-8" style={{ color: "#64748B" }}>
                   Our philosophy is simple: your financial clarity is our professional obligation. We combine deep technical expertise with a proactive advisory mindset to ensure our clients are always one step ahead of regulatory and financial challenges.
@@ -820,7 +940,7 @@ export default function HomePage() {
                 <div className="space-y-5">
                   {[
                     { icon: Phone, label: "Phone", value: "+91 22 4567 8900" },
-                    { icon: Mail, label: "Email", value: "info@mehtaassociates.in" },
+                    { icon: Mail, label: "Email", value: "info@rajassociates.in" },
                     { icon: MapPin, label: "Office", value: "14th Floor, Nariman Point, Mumbai – 400 021" },
                   ].map((item) => (
                     <div key={item.label} className="flex items-start gap-4">
@@ -917,7 +1037,7 @@ export default function HomePage() {
         <div className="max-w-7xl mx-auto px-6 py-10">
           <div className="flex flex-col md:flex-row items-center justify-between gap-4">
             <div className="text-sm text-white/40">
-              © {new Date().getFullYear()} Mehta &amp; Associates, Chartered Accountants. All rights reserved.
+              © {new Date().getFullYear()} Raj &amp; Associates, Chartered Accountants. All rights reserved.
             </div>
             <div className="flex items-center gap-6">
               {["Privacy Policy", "Terms of Use", "Disclaimer"].map((l) => (
