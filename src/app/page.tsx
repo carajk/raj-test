@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import Link from "next/link";
 import {
   Shield,
   FileText,
@@ -508,8 +509,18 @@ export default function HomePage() {
                   <div className="text-white text-xs font-semibold">
                     {user.user_metadata.full_name || user.email}
                   </div>
-                  <div className="text-white/40 text-[10px] uppercase tracking-tighter">
-                    Logged in as {user.user_metadata.role || 'Client'}
+                  <div className="flex items-center justify-end gap-2">
+                    {(user.user_metadata.role === 'admin' || user.email === 'carajkoffice@gmail.com') && (
+                      <Link 
+                        href="/admin" 
+                        className="text-[10px] text-[#C9A84C] font-bold uppercase tracking-widest hover:underline"
+                      >
+                        Admin Panel
+                      </Link>
+                    )}
+                    <div className="text-white/40 text-[10px] uppercase tracking-tighter">
+                      Logged in as {user.user_metadata.role || (user.email === 'carajkoffice@gmail.com' ? 'Admin' : 'Client')}
+                    </div>
                   </div>
                 </div>
                 <button
@@ -565,8 +576,19 @@ export default function HomePage() {
             ))}
             {user ? (
               <div className="pt-4 border-t border-white/10">
-                <div className="text-white text-sm font-semibold mb-1">
-                  {user.user_metadata.full_name || user.email}
+                <div className="flex items-center justify-between mb-1">
+                  <div className="text-white text-sm font-semibold">
+                    {user.user_metadata.full_name || user.email}
+                  </div>
+                  {(user.user_metadata.role === 'admin' || user.email === 'carajkoffice@gmail.com') && (
+                    <Link 
+                      href="/admin" 
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="text-[10px] text-[#C9A84C] font-bold uppercase tracking-widest"
+                    >
+                      Admin Panel
+                    </Link>
+                  )}
                 </div>
                 <button
                   onClick={handleLogout}
